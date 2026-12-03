@@ -350,12 +350,12 @@ def run_profile(jobs, output_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the official ERP evaluation and separate profiling")
+    parser = argparse.ArgumentParser(description="Run either the official ERP evaluation or separate profiling")
     parser.add_argument("--images", type=Path, default=INPUT_DIR, help="dataset root or one public/images directory")
     parser.add_argument("--out", type=Path, default=OUTPUT_DIR, help="report directory")
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--official-only", action="store_true", help="run the official evaluator and save summary.png")
-    modes.add_argument("--profile-only", action="store_true", help="save timing.png and memory.png")
+    modes.add_argument("--official-only", action="store_true", help="run the official evaluator and save plot/summary.png (default)")
+    modes.add_argument("--profile-only", action="store_true", help="run profiling and save plot/timing.png and plot/memory.png")
     args = parser.parse_args()
 
     images = args.images.resolve()
@@ -401,18 +401,17 @@ def main():
 
     summary_path = None
     try:
-        if not args.profile_only:
+        if args.profile_only:
+            profile = record("profiling", "A fresh worker calls make_erp() directly and synchronizes stage boundaries",
+                             memory_sample_interval_s=SAMPLE_INTERVAL)
+            profile["wall_time_s"] = run_profile(jobs, output_dir)
+            profile["cache_after"] = cache_snapshot()
+        else:
             official = record("official", "run_eval.py times each set from process start to exit")
             summary_path = run_official(sets_dir, output_dir, jobs, only)
             official["summary_json"] = str(summary_path)
             official["limit_s"] = json.loads(summary_path.read_text())["limit_s"]
             official["cache_after"] = cache_snapshot()
-
-        if not args.official_only:
-            profile = record("profiling", "A fresh worker calls make_erp() directly and synchronizes stage boundaries",
-                             memory_sample_interval_s=SAMPLE_INTERVAL)
-            profile["wall_time_s"] = run_profile(jobs, output_dir)
-            profile["cache_after"] = cache_snapshot()
     finally:
         (output_dir / "measurement_conditions.json").write_text(json.dumps(reports, indent=2) + "\n")
         if summary_path is not None:
