@@ -258,20 +258,6 @@ The batch evaluation measures end-to-end execution time, including process initi
 
 > Warning: `run_eval.py` terminates newly created processes belonging to the current user after each evaluation case. Run it under a dedicated user account to avoid terminating unrelated processes.
 
-### Evaluation Metrics
-
-| Metric | Description | Objective |
-|---|---|---|
-| PSNR | Pixel-level reconstruction fidelity | Higher |
-| LPIPS | Perceptual reconstruction difference | Lower |
-| SSIM | Structural similarity | Higher |
-| Tilt error | Gravity alignment error | Lower |
-| Seam ratio | Horizontal boundary discontinuity | Lower |
-| Execution time | End-to-end reconstruction latency | Lower |
-| Memory usage | Runtime memory consumption | Lower |
-
-PSNR and LPIPS are evaluated on cube-face projections after geometric alignment and photometric compensation.
-
 ### Quality Score
 
 The final reconstruction quality score ranges from 0 to 100.
@@ -297,8 +283,11 @@ SSIM and seam continuity are reported as additional quality indicators.
 The framework provides stage-wise execution time and memory usage analysis.
 
 ### Execution Time
+
 <img width="491" height="175" alt="image" src="https://github.com/user-attachments/assets/83e2bcd2-d14f-47e3-9314-998526d5761c" />
+
 <img width="336" height="244" alt="image" src="https://github.com/user-attachments/assets/8d0495ff-6018-4311-a13e-560cbd33d12e" />
+
 - Runtime initialization
 - Image loading
 - Feature extraction
@@ -311,7 +300,9 @@ The framework provides stage-wise execution time and memory usage analysis.
 - PNG encoding
 
 ### Memory Usage
+
 <img width="370" height="172" alt="image" src="https://github.com/user-attachments/assets/e7872489-6e70-4a2d-8b3a-c2d69cca78f7" />
+
 - System memory usage
 - Process resident memory usage
 - GPU memory usage when NVML is available
