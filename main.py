@@ -1,10 +1,15 @@
 import argparse
-from contextlib import contextmanager
 import ctypes
+from datetime import datetime, timezone
 from functools import wraps
+import json
 from math import isfinite, nan
 from multiprocessing import get_context
+import os
 from pathlib import Path
+import runpy
+from shlex import join
+import subprocess
 import sys
 import tempfile
 from time import perf_counter
@@ -14,6 +19,7 @@ sys.dont_write_bytecode = True
 BASE = Path(__file__).resolve().parent
 INPUT_DIR = BASE / "panos"
 OUTPUT_DIR = BASE / "results"
+BUILD_DIR = Path(os.environ.get("ERP_BUILD_DIR", BASE / ".erp_build")).resolve()
 SAMPLE_INTERVAL = 0.1
 TIMING_STAGES = {
     "_initialize_gpu": "Runtime and CUDA setup",
@@ -34,44 +40,6 @@ TIMING_STAGES = {
     "render_erp": "ERP rendering and download",
     "imencode": "PNG encoding and save",
 }
-
-
-class GpuMemory(ctypes.Structure):
-    _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
-
-
-@contextmanager
-def gpu_memory_reader():
-    try:
-        nvml = ctypes.CDLL("libnvidia-ml.so.1")
-    except OSError:
-        yield None
-        return
-
-    if nvml.nvmlInit_v2() != 0:
-        yield None
-        return
-
-    try:
-        count = ctypes.c_uint()
-        handles = []
-        if nvml.nvmlDeviceGetCount_v2(ctypes.byref(count)) == 0:
-            for index in range(count.value):
-                handle = ctypes.c_void_p()
-                if nvml.nvmlDeviceGetHandleByIndex_v2(index, ctypes.byref(handle)) == 0:
-                    handles.append(handle)
-
-        def read():
-            used = []
-            memory = GpuMemory()
-            for handle in handles:
-                if nvml.nvmlDeviceGetMemoryInfo(handle, ctypes.byref(memory)) == 0:
-                    used.append(memory.used)
-            return sum(used) / 1024**2 if used else nan
-
-        yield read if handles else None
-    finally:
-        nvml.nvmlShutdown()
 
 
 def system_memory_mib():
@@ -100,7 +68,6 @@ def profile_reconstruction(images, output, connection):
     boundary = perf_counter()
     durations = {}
 
-    from main import main as reconstruct
     import make_erp as erp
 
     def mark(stage):
@@ -129,8 +96,9 @@ def profile_reconstruction(images, output, connection):
     with connection:
         for name, label in TIMING_STAGES.items():
             instrument(erp.cv2 if name == "imencode" else erp, name, label)
-        sys.argv = [str(BASE / "main.py"), "--images", str(images), "--out", str(output)]
-        reconstruct()
+        with open(os.devnull, "w") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
+        erp.make_erp(images, output)
         mark(None)
         connection.send(durations)
 
@@ -138,9 +106,8 @@ def profile_reconstruction(images, output, connection):
 def sample_reconstruction(images, output):
     context = get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    with receiver, sender, gpu_memory_reader() as gpu_memory:
-        read_gpu = gpu_memory or (lambda: nan)
-        samples = [(0., system_memory_mib(), 0., read_gpu())]
+    with receiver, sender:
+        samples = [(0., system_memory_mib(), 0.)]
         process = context.Process(target=profile_reconstruction, args=(images, output, sender))
         start = perf_counter()
         process.start()
@@ -148,13 +115,14 @@ def sample_reconstruction(images, output):
         status_path = Path("/proc") / str(process.pid) / "status"
         while process.exitcode is None:
             elapsed = perf_counter() - start
-            samples.append((elapsed, system_memory_mib(), resident_memory_mib(status_path), read_gpu()))
+            samples.append((elapsed, system_memory_mib(), resident_memory_mib(status_path)))
             process.join(SAMPLE_INTERVAL)
+        elapsed = perf_counter() - start
         status = process.exitcode
         process.close()
         durations = receiver.recv() if status == 0 else {}
 
-    return samples, durations, status
+    return samples, durations, elapsed, status
 
 
 def save_memory_plot(samples, output_path):
@@ -162,11 +130,10 @@ def save_memory_plot(samples, output_path):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    times, system, process, gpu = zip(*samples)
+    times, system, process = zip(*samples)
     measurements = [
-        ("System RAM in use", system, "#38699a"),
+        ("System RAM in use (includes shared GPU memory on Jetson)", system, "#38699a"),
         ("Reconstruction process RSS", process, "#38866f"),
-        ("NVIDIA device memory in use", gpu, "#8059aa"),
     ]
     measurements = [series for series in measurements if any(isfinite(value) for value in series[1])]
     fig, axes = plt.subplots(len(measurements), 1, figsize=(11, 2.55 * len(measurements)),
@@ -186,12 +153,12 @@ def save_memory_plot(samples, output_path):
         axis.spines[["right", "top"]].set_visible(False)
         axis.set_axisbelow(True)
         axis.grid(alpha=.2)
-    axes[-1, 0].set_xlabel("Elapsed time (s)")
+    axes[-1, 0].set_xlabel("Profiling elapsed time (s)")
 
     save_figure(fig, output_path)
 
 
-def save_timing_plot(durations, output_path):
+def save_timing_plot(durations, elapsed, output_path):
     import matplotlib.pyplot as plt
 
     rows = [(stage, durations[stage]) for stage in TIMING_STAGES.values() if stage in durations]
@@ -202,7 +169,7 @@ def save_timing_plot(durations, output_path):
 
     bars = chart.barh(range(len(rows)), seconds, color="#38699a")
     chart.set(yticks=range(len(rows)), yticklabels=stages, xlabel="Wall time (s)",
-              title="Reconstruction stages", xlim=(0, max(seconds) * 1.20))
+              title="Profiled reconstruction stages", xlim=(0, max(seconds) * 1.20))
     chart.invert_yaxis()
     chart.bar_label(bars, fmt="%.3f", padding=4, fontsize=9)
     chart.set_axisbelow(True)
@@ -211,8 +178,9 @@ def save_timing_plot(durations, output_path):
 
     table_axis.set_axis_off()
     cells = [[stage, f"{duration:.3f}", f"{100 * duration / total:.1f}%"] for stage, duration in rows]
-    cells.append(["Total reconstruction", f"{total:.3f}", "100%"])
-    table = table_axis.table(cellText=cells, colLabels=["Stage", "Seconds", "Share"],
+    cells.extend([["Total profiled stages", f"{total:.3f}", "100%"],
+                  ["Profile process wall time", f"{elapsed:.3f}", ""]])
+    table = table_axis.table(cellText=cells, colLabels=["Stage", "Seconds", "Share of stages"],
                              colWidths=[.60, .20, .20], cellLoc="right", bbox=(0, .055, 1, .90))
     table.auto_set_font_size(False)
     table.set_fontsize(9)
@@ -220,7 +188,7 @@ def save_timing_plot(durations, output_path):
         cell.set_edgecolor("white")
         if column == 0:
             cell.get_text().set_ha("left")
-        if row in (0, len(cells)):
+        if row in (0, len(cells) - 1, len(cells)):
             cell.get_text().set_weight("bold")
             cell.set_facecolor("#e1e6eb")
         elif row % 2:
@@ -239,21 +207,216 @@ def save_figure(fig, output_path):
         staged.replace(output_path)
     plt.close(fig)
 
+
+def save_summary_plot(summary_path, output_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    summary = json.loads(summary_path.read_text())
+    rows = summary["sets"]
+    names = [row["set"] for row in rows]
+    scores = [row.get("score") for row in rows]
+    seconds = [row["seconds"] for row in rows]
+    mean_score = summary.get("mean_quality")
+    mean_seconds = summary["mean_seconds"]
+    total = sum(seconds)
+    fig, (score_axis, time_axis) = plt.subplots(1, 2, figsize=(14, 5), layout="constrained")
+    score_bars = score_axis.bar(names, [score if score is not None else 0 for score in scores], color="#a37a3c")
+    time_bars = time_axis.bar(names, seconds, color="#38699a")
+    label_background = dict(facecolor="white", edgecolor="none", pad=1)
+    score_axis.bar_label(score_bars, labels=[f"{score:.2f}" if score is not None else "N/A" for score in scores],
+                         padding=4, fontsize=9, bbox=label_background)
+    time_labels = [f"{row['seconds']:.2f}" if row["status"] == "ok" else
+                   f"{row['seconds']:.2f}\n{row['status']}" for row in rows]
+    time_axis.bar_label(time_bars, labels=time_labels, padding=4, fontsize=9, bbox=label_background)
+    score_axis.set(title="Official reference score", ylabel="Points", ylim=(0, 110), yticks=range(0, 101, 20))
+    time_axis.set(title="Official end-to-end reconstruction time", ylabel="Seconds",
+                  ylim=(0, 1.22 * max(max(seconds), mean_seconds)))
+    if mean_score is not None:
+        score_axis.axhline(mean_score, color="#333333", linestyle="--", linewidth=1,
+                           label=f"Mean {mean_score:.2f}")
+        score_axis.legend(loc="lower right")
+    time_axis.axhline(mean_seconds, color="#333333", linestyle="--", linewidth=1,
+                      label=f"Mean {mean_seconds:.2f} s")
+    total_label = f"Total elapsed {total:.2f} s"
+    if any(row["status"] != "ok" for row in rows):
+        counted = sum(row["seconds"] if row["status"] == "ok" else summary["limit_s"] for row in rows)
+        total_label += f"\nTotal used in mean {counted:.2f} s"
+    time_axis.legend(title=total_label, loc="upper right")
+
+    for axis in (score_axis, time_axis):
+        axis.set_axisbelow(True)
+        axis.grid(axis="y", alpha=.22)
+        axis.spines[["right", "top"]].set_visible(False)
+
+    save_figure(fig, output_path)
+
+
+
+def evaluation_pids():
+    parents = {}
+    uid = os.getuid()
+    for process in Path("/proc").glob("[0-9]*"):
+        if not process.name.isdecimal():
+            continue
+        try:
+            if process.stat().st_uid != uid:
+                continue
+            fields = (process / "stat").read_text(errors="replace").rpartition(") ")[2].split()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        if fields[0] != "Z":
+            parents.setdefault(int(fields[1]), []).append(int(process.name))
+
+    pending = [os.getpid()]
+    descendants = set()
+    while pending:
+        children = parents.get(pending.pop(), ())
+        pending.extend(children)
+        descendants.update(children)
+    return descendants
+
+
+def run_scoped_evaluator():
+    from unittest.mock import patch
+
+    set_child_subreaper = 36
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(set_child_subreaper, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "Cannot scope the evaluator's process cleanup")
+
+    run = subprocess.run
+    uid = str(os.getuid())
+    expected_query = ["ps", "-U", uid, "-o", "pid="]
+
+    def scoped_run(command, *args, **kwargs):
+        if isinstance(command, list) and command[:1] == ["ps"]:
+            if command != expected_query:
+                raise RuntimeError("Unexpected process query in run_eval.py")
+            stdout = "\n".join(str(pid) for pid in sorted(evaluation_pids()))
+            return subprocess.CompletedProcess(command, 0, stdout=stdout)
+        return run(command, *args, **kwargs)
+
+    script = BASE / "run_eval.py"
+    sys.argv[0] = str(script)
+    with patch.object(subprocess, "run", scoped_run):
+        runpy.run_path(str(script), run_name="__main__")
+
+
+def run_official(sets_dir, output_dir, jobs, only=None):
+    paths = [path for name, images in jobs for path in (images, output_dir / f"{name}.png")]
+    if any("'" in str(path) for path in paths):
+        raise ValueError("The official shell command requires input and output paths without single quotes")
+
+    command = join([sys.executable, str(BASE / "main.py"), "--images", "{images}", "--out", "{out}"])
+    evaluator = [sys.executable, "-c", "from make_plot import run_scoped_evaluator; run_scoped_evaluator()",
+                 "--sets", str(sets_dir), "--out", str(output_dir), "--cmd", command, "--score"]
+    if only is not None:
+        evaluator.extend(("--only", only))
+    subprocess.run(evaluator, cwd=BASE, check=True)
+    return output_dir / "summary.json"
+
+
+def cache_snapshot():
+    return {
+        "directory": str(BUILD_DIR),
+        "jax_directory_exists": (BUILD_DIR / "jax").is_dir(),
+        "jax_entries": sum(1 for _ in (BUILD_DIR / "jax").glob("*-cache")),
+        "cuda_libraries": sorted(path.name for path in BUILD_DIR.glob("erp_sm*.so")),
+    }
+
+
+def run_profile(jobs, output_dir):
+    plot_dir = output_dir / "plot"
+    samples, durations = [], {}
+    elapsed_total = 0.
+    with tempfile.TemporaryDirectory(dir=output_dir) as directory:
+        prediction = Path(directory) / "erp.png"
+        for _, images in jobs:
+            case_samples, case_durations, elapsed, status = sample_reconstruction(images, prediction)
+            samples.extend((elapsed_total + t, system, rss) for t, system, rss in case_samples)
+            elapsed_total += elapsed
+            if status:
+                save_memory_plot(samples, plot_dir / "memory.png")
+                raise SystemExit(status if status > 0 else 128 - status)
+            prediction.unlink()
+            for stage, duration in case_durations.items():
+                durations[stage] = durations.get(stage, 0.) + duration
+
+    save_memory_plot(samples, plot_dir / "memory.png")
+    save_timing_plot(durations, elapsed_total, plot_dir / "timing.png")
+    return elapsed_total
+
+
 def main():
-    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-    parser.add_argument("--images", type=Path, default=INPUT_DIR)
-    parser.add_argument("--out", type=Path, default=OUTPUT_DIR)
+    parser = argparse.ArgumentParser(description="Run the official ERP evaluation and separate profiling")
+    parser.add_argument("--images", type=Path, default=INPUT_DIR, help="dataset root or one public/images directory")
+    parser.add_argument("--out", type=Path, default=OUTPUT_DIR, help="report directory")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--official-only", action="store_true", help="run the official evaluator and save summary.png")
+    modes.add_argument("--profile-only", action="store_true", help="save timing.png and memory.png")
     args = parser.parse_args()
 
-    batch = any((path / "public" / "images").is_dir() for path in args.images.iterdir())
-    output_is_dir = batch or args.out.resolve() == OUTPUT_DIR or args.out.is_dir()
-    plot_dir = args.out if output_is_dir else args.out.parent
-    prefix = "" if output_is_dir else f"{args.out.stem}_"
-    samples, durations, status = sample_reconstruction(args.images, args.out)
-    save_memory_plot(samples, plot_dir / f"{prefix}memory.png")
-    if status:
-        raise SystemExit(status if status > 0 else 128 - status)
-    save_timing_plot(durations, plot_dir / f"{prefix}timing.png")
+    images = args.images.resolve()
+    output_dir = args.out.resolve()
+    datasets = sorted(path for path in images.iterdir() if (path / "public" / "images").is_dir())
+    only = None
+    if datasets:
+        sets_dir = images
+        jobs = [(dataset.name, dataset / "public" / "images") for dataset in datasets]
+    elif images.name == "images" and images.parent.name == "public":
+        dataset = images.parent.parent
+        sets_dir, only = dataset.parent, dataset.name
+        jobs = [(only, images)]
+    elif args.profile_only:
+        jobs = [(images.name, images)]
+    else:
+        parser.error("official evaluation needs a dataset root or a set's public/images directory")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    reports = {
+        "python": sys.executable,
+        "machine": os.uname().machine,
+        "sets": [name for name, _ in jobs],
+        "cache_reset": False,
+        "environment": {name: os.environ[name] for name in (
+            "ERP_BUILD_DIR", "CUDA_VISIBLE_DEVICES", "XLA_FLAGS", "XLA_PYTHON_CLIENT_PREALLOCATE", "OMP_NUM_THREADS",
+            "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS") if name in os.environ},
+        "execution_order": [],
+        "measurements": [],
+    }
+
+    def record(name, method, **details):
+        reports["execution_order"].append(name)
+        entry = {
+            "name": name,
+            "method": method,
+            "started_utc": datetime.now(timezone.utc).isoformat(),
+            "cache_before": cache_snapshot(),
+            **details,
+        }
+        reports["measurements"].append(entry)
+        return entry
+
+    summary_path = None
+    try:
+        if not args.profile_only:
+            official = record("official", "run_eval.py times each set from process start to exit")
+            summary_path = run_official(sets_dir, output_dir, jobs, only)
+            official["summary_json"] = str(summary_path)
+            official["limit_s"] = json.loads(summary_path.read_text())["limit_s"]
+            official["cache_after"] = cache_snapshot()
+
+        if not args.official_only:
+            profile = record("profiling", "A fresh worker calls make_erp() directly and synchronizes stage boundaries",
+                             memory_sample_interval_s=SAMPLE_INTERVAL)
+            profile["wall_time_s"] = run_profile(jobs, output_dir)
+            profile["cache_after"] = cache_snapshot()
+    finally:
+        (output_dir / "measurement_conditions.json").write_text(json.dumps(reports, indent=2) + "\n")
+        if summary_path is not None:
+            save_summary_plot(summary_path, output_dir / "plot" / "summary.png")
 
 
 if __name__ == "__main__":
