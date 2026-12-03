@@ -54,59 +54,37 @@ flowchart TB
     classDef purpleGroup fill:#e3d7f4,stroke:none,color:#4a2b7a,rx:12,ry:12
     classDef greenGroup fill:#dff2d8,stroke:none,color:#2d6a2e,rx:12,ry:12
 
-    %% 1번째 줄: 회색 + 파란색 (가로 방향 진행)
-    subgraph Row1[" "]
+    %% 1번째 큰 블럭 (위) - 내부 가로 방향(LR)
+    subgraph G1["Geometric Estimation Stage"]
         direction LR
-        A["24 Unordered<br/>RGB<br/>Images"]:::inputBox
-
-        subgraph G1["Geometric Estimation Stage"]
-            direction LR
-            B["Image Loading<br/>and<br/>GPU Upload"]:::stepBox
-            C["CudaSift<br/>Feature<br/>Extraction"]:::stepBox
-            D["GPU<br/>Descriptor<br/>Matching"]:::stepBox
-            E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
-            F["Capture<br/>Slot<br/>Assignment"]:::stepBox
-            B --> C --> D --> E --> F
-        end
-
-        A --> B
+        A["24 Unordered<br/>RGB<br/>Images"]:::inputBox --> B["Image Loading<br/>and<br/>GPU Upload"]:::stepBox
+        B --> C["CudaSift<br/>Feature<br/>Extraction"]:::stepBox
+        C --> D["GPU<br/>Descriptor<br/>Matching"]:::stepBox
+        D --> E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
+        E --> F["Capture<br/>Slot<br/>Assignment"]:::stepBox
     end
 
-    %% 2번째 줄: 보라색 (가로 방향 진행)
-    subgraph Row2[" "]
+    %% 2번째 큰 블럭 (중간) - 내부 가로 방향(LR)
+    subgraph G2["Refinement & Calibration Stage"]
         direction LR
-        subgraph G2["Refinement & Calibration Stage"]
-            direction LR
-            G["Vignetting<br/>Correction"]:::stepBox
-            H["Rotation<br/>Graph<br/>Construction"]:::stepBox
-            I["Feature-based<br/>Bundle<br/>Adjustment"]:::stepBox
-            J["Weak<br/>View<br/>Completion"]:::stepBox
-            K["Photometric<br/>Refinement"]:::stepBox
-            L["Exposure<br/>Compensation"]:::stepBox
-            G --> H --> I --> J --> K --> L
-        end
+        G["Vignetting<br/>Correction"]:::stepBox --> H["Rotation<br/>Graph<br/>Construction"]:::stepBox
+        H --> I["Feature-based<br/>Bundle<br/>Adjustment"]:::stepBox
+        I --> J["Weak<br/>View<br/>Completion"]:::stepBox
+        J --> K["Photometric<br/>Refinement"]:::stepBox
+        K --> L["Exposure<br/>Compensation"]:::stepBox
     end
 
-    %% 3번째 줄: 초록색 (가로 방향 진행)
-    subgraph Row3[" "]
+    %% 3번째 큰 블럭 (아래) - 내부 가로 방향(LR)
+    subgraph G3["Composition & Rendering Stage"]
         direction LR
-        subgraph G3["Composition & Rendering Stage"]
-            direction LR
-            M["Global<br/>Orientation<br/>Alignment"]:::stepBox
-            N["CUDA-based<br/>ERP<br/>Rendering"]:::stepBox
-            O["2048 × 1024<br/>ERP<br/>Image"]:::stepBox
-            M --> N --> O
-        end
+        M["Global<br/>Orientation<br/>Alignment"]:::stepBox --> N["CUDA-based<br/>ERP<br/>Rendering"]:::stepBox
+        N --> O["2048 × 1024<br/>ERP<br/>Image"]:::stepBox
     end
 
-    %% 줄 바꿈 연결 (1줄 끝 F -> 2줄 시작 G, 2줄 끝 L -> 3줄 시작 M)
-    F --> G
-    L --> M
+    %% 큰 3개의 블럭을 세로로 직렬 연결
+    G1 --> G2 --> G3
 
-    %% 투명 컨테이너 및 그룹 배경 스타일 적용
-    style Row1 fill:transparent,stroke:none
-    style Row2 fill:transparent,stroke:none
-    style Row3 fill:transparent,stroke:none
+    %% 그룹 배경 스타일 적용
     class G1 blueGroup
     class G2 purpleGroup
     class G3 greenGroup
