@@ -45,38 +45,34 @@ The correspondence between input images and nominal capture slots is inferred du
 
 ## 3. Reconstruction Pipeline
 
-flowchart LR
-    subgraph S1["Stage 1: 입력 및 특징 추출"]
-        direction TB
+```mermaid
+flowchart TB
+    subgraph S1["1. 특징점 추출 및 초기 매칭"]
+        direction LR
         A["24 Unordered RGB Images"] --> B["Image Loading and GPU Upload"]
         B --> C["CudaSift Feature Extraction"]
+        C --> D["GPU Descriptor Matching"]
+        D --> E["RANSAC and Relative Rotation Estimation"]
     end
 
-    subgraph S2["Stage 2: 매칭 및 초기 자세 추정"]
-        direction TB
-        D["GPU Descriptor Matching"] --> E["RANSAC and Relative Rotation Estimation"]
-        E --> F["Capture Slot Assignment"]
-    end
-
-    subgraph S3["Stage 3: 전역 기하 정합"]
-        direction TB
-        G["Vignetting Correction"] --> H["Rotation Graph Construction"]
+    subgraph S2["2. 기하학적 정합 및 번들 조정"]
+        direction LR
+        F["Capture Slot Assignment"] --> G["Vignetting Correction"]
+        G --> H["Rotation Graph Construction"]
         H --> I["Feature-based Bundle Adjustment"]
         I --> J["Weak View Completion"]
     end
 
-    subgraph S4["Stage 4: 광학 보정 및 정렬"]
-        direction TB
+    subgraph S3["3. 광학적 보정 및 ERP 렌더링"]
+        direction LR
         K["Photometric Refinement"] --> L["Exposure Compensation"]
         L --> M["Global Orientation Alignment"]
+        M --> N["CUDA-based ERP Rendering"]
+        N --> O["2048 × 1024 ERP Image"]
     end
 
-    subgraph S5["Stage 5: 최종 렌더링"]
-        direction TB
-        N["CUDA-based ERP Rendering"] --> O["2048 × 1024 ERP Image"]
-    end
-
-    S1 --> S2 --> S3 --> S4 --> S5
+    S1 --> S2 --> S3
+```
 
 ### Main Components
 
