@@ -46,7 +46,7 @@ The correspondence between input images and nominal capture slots is inferred du
 ## 3. Reconstruction Pipeline
 
 ```mermaid
-flowchart TD
+flowchart LR
     A["24 Unordered RGB Images"] --> B["Image Loading and GPU Upload"]
     B --> C["CudaSift Feature Extraction"]
     C --> D["GPU Descriptor Matching"]
