@@ -45,7 +45,8 @@ The correspondence between input images and nominal capture slots is inferred du
 
 ## 3. Reconstruction Pipeline
 
-```mermaidflowchart TB
+```mermaid
+flowchart TB
     %% 스타일 정의 (이미지 색상 및 둥근 세로형 박스 비율 유지)
     classDef inputBox fill:#eeeeee,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef stepBox fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
