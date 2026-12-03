@@ -155,44 +155,7 @@ Additional dependencies for evaluation:
 - LPIPS
 - scikit-image
 
-## 7. Installation
-
-Clone the repository.
-
-```bash
-git clone https://github.com/owenosaurus/recon_ERP_from_24_images.git
-cd recon_ERP_from_24_images
-```
-
-Install the general Python dependencies.
-
-```bash
-pip install numpy scipy opencv-python matplotlib
-pip install scikit-image torch lpips
-```
-
-Install CUDA-compatible JAX and jaxlib according to the target GPU environment.
-
-- JAX installation: https://docs.jax.dev/en/latest/installation.html
-
-The CudaSift Python binding must expose the following module:
-
-```python
-from sift_native._sift_cuda import CudaSift
-```
-
-A compatible CudaSift binding must be installed separately.
-
-Verify GPU availability.
-
-```bash
-python -c "import jax; print(jax.devices())"
-nvcc --version
-```
-
-The custom CUDA rendering library is compiled automatically when required.
-
-## 8. Usage
+## 7. Usage
 
 ### Single Panorama Reconstruction
 
@@ -229,7 +192,7 @@ python main.py
 
 The default input and output directories are `panos/` and `results/`, respectively.
 
-## 9. Dataset Generation
+## 8. Dataset Generation
 
 Synthetic perspective images can be generated from a ground-truth ERP panorama.
 
@@ -269,7 +232,7 @@ Only the images in `public/images/` are used for reconstruction.
 
 The hidden data are reserved for evaluation.
 
-## 10. Evaluation
+## 9. Evaluation
 
 ### Single Panorama Evaluation
 
@@ -329,12 +292,13 @@ The final score is set to zero if the output resolution is incorrect or the tilt
 
 SSIM and seam continuity are reported as additional quality indicators.
 
-## 11. Performance Profiling
+## 10. Performance Profiling
 
 The framework provides stage-wise execution time and memory usage analysis.
 
 ### Execution Time
-
+<img width="491" height="175" alt="image" src="https://github.com/user-attachments/assets/83e2bcd2-d14f-47e3-9314-998526d5761c" />
+<img width="336" height="244" alt="image" src="https://github.com/user-attachments/assets/8d0495ff-6018-4311-a13e-560cbd33d12e" />
 - Runtime initialization
 - Image loading
 - Feature extraction
@@ -347,29 +311,14 @@ The framework provides stage-wise execution time and memory usage analysis.
 - PNG encoding
 
 ### Memory Usage
-
+<img width="370" height="172" alt="image" src="https://github.com/user-attachments/assets/e7872489-6e70-4a2d-8b3a-c2d69cca78f7" />
 - System memory usage
 - Process resident memory usage
 - GPU memory usage when NVML is available
 
 Profiling results are automatically saved as PNG figures.
 
-## 12. Implementation
-
-The framework combines classical computer vision, geometric optimization, and GPU-accelerated numerical computation.
-
-| Component | Implementation |
-|---|---|
-| Image processing | OpenCV |
-| Feature extraction | CudaSift |
-| Numerical computation | NumPy and SciPy |
-| GPU computation | JAX / XLA |
-| Pose optimization | Analytical Gauss-Newton and JAX |
-| Spherical rendering | CUDA / JAX FFI |
-| Performance visualization | Matplotlib |
-| Perceptual evaluation | PyTorch / LPIPS |
-
-## 13. Design Objectives
+## 11. Design Objectives
 
 - High-quality 360° panorama reconstruction
 - Robustness to unordered input images
@@ -378,8 +327,3 @@ The framework combines classical computer vision, geometric optimization, and GP
 - Reduced reconstruction latency
 - Efficient GPU memory utilization
 - Deployment on resource-constrained GPU platforms
-
-## 14. Experimental results
-<img width="491" height="175" alt="image" src="https://github.com/user-attachments/assets/83e2bcd2-d14f-47e3-9314-998526d5761c" />
-<img width="336" height="244" alt="image" src="https://github.com/user-attachments/assets/8d0495ff-6018-4311-a13e-560cbd33d12e" />
-<img width="370" height="172" alt="image" src="https://github.com/user-attachments/assets/e7872489-6e70-4a2d-8b3a-c2d69cca78f7" />
