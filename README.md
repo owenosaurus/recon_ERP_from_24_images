@@ -46,32 +46,58 @@ The correspondence between input images and nominal capture slots is inferred du
 ## 3. Reconstruction Pipeline
 
 ```mermaid
-flowchart TB
-    subgraph S1["1. 특징점 추출 및 초기 매칭"]
+flowchart LR
+    %% 스타일 정의 (이미지 색상 및 둥근 세로형 박스 비율 반영)
+    classDef inputBox fill:#eeeeee,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
+    classDef stepBox fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
+    classDef blueGroup fill:#d9eafd,stroke:none,color:#1a4b8c,rx:12,ry:12
+    classDef purpleGroup fill:#e3d7f4,stroke:none,color:#4a2b7a,rx:12,ry:12
+    classDef greenGroup fill:#dff2d8,stroke:none,color:#2d6a2e,rx:12,ry:12
+
+    %% 단독 입력 노드 (1)
+    A["24 Unordered<br/>RGB<br/>Images"]:::inputBox
+
+    %% 1단계: 파란색 영역 - Geometric Estimation Stage (2~6)
+    subgraph G1["Geometric Estimation Stage"]
         direction LR
-        A["24 Unordered RGB Images"] --> B["Image Loading and GPU Upload"]
-        B --> C["CudaSift Feature Extraction"]
-        C --> D["GPU Descriptor Matching"]
-        D --> E["RANSAC and Relative Rotation Estimation"]
+        B["Image Loading<br/>and<br/>GPU Upload"]:::stepBox
+        C["CudaSift<br/>Feature<br/>Extraction"]:::stepBox
+        D["GPU<br/>Descriptor<br/>Matching"]:::stepBox
+        E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
+        F["Capture<br/>Slot<br/>Assignment"]:::stepBox
+        B --> C --> D --> E --> F
     end
 
-    subgraph S2["2. 기하학적 정합 및 번들 조정"]
+    %% 2단계: 보라색 영역 - Refinement & Calibration Stage (7~12)
+    subgraph G2["Refinement & Calibration Stage"]
         direction LR
-        F["Capture Slot Assignment"] --> G["Vignetting Correction"]
-        G --> H["Rotation Graph Construction"]
-        H --> I["Feature-based Bundle Adjustment"]
-        I --> J["Weak View Completion"]
+        G["Vignetting<br/>Correction"]:::stepBox
+        H["Rotation<br/>Graph<br/>Construction"]:::stepBox
+        I["Feature-based<br/>Bundle<br/>Adjustment"]:::stepBox
+        J["Weak<br/>View<br/>Completion"]:::stepBox
+        K["Photometric<br/>Refinement"]:::stepBox
+        L["Exposure<br/>Compensation"]:::stepBox
+        G --> H --> I --> J --> K --> L
     end
 
-    subgraph S3["3. 광학적 보정 및 ERP 렌더링"]
+    %% 3단계: 초록색 영역 - Composition & Rendering Stage (13~15)
+    subgraph G3["Composition & Rendering Stage"]
         direction LR
-        K["Photometric Refinement"] --> L["Exposure Compensation"]
-        L --> M["Global Orientation Alignment"]
-        M --> N["CUDA-based ERP Rendering"]
-        N --> O["2048 × 1024 ERP Image"]
+        M["Global<br/>Orientation<br/>Alignment"]:::stepBox
+        N["CUDA-based<br/>ERP<br/>Rendering"]:::stepBox
+        O["2048 × 1024<br/>ERP<br/>Image"]:::stepBox
+        M --> N --> O
     end
 
-    S1 --> S2 --> S3
+    %% 그룹 간 연결
+    A --> B
+    F --> G
+    L --> M
+
+    %% 그룹 배경 스타일 적용
+    class G1 blueGroup
+    class G2 purpleGroup
+    class G3 greenGroup
 ```
 
 ### Main Components
