@@ -8,7 +8,7 @@ from multiprocessing import get_context
 import os
 from pathlib import Path
 import runpy
-from shlex import join
+from shlex import join, split
 import subprocess
 import sys
 import tempfile
@@ -158,10 +158,19 @@ def save_memory_plot(samples, output_path):
     save_figure(fig, output_path)
 
 
-def save_timing_plot(durations, elapsed, output_path):
+def save_timing_plot(durations, elapsed, output_path, failed_sets):
     import matplotlib.pyplot as plt
 
     rows = [(stage, durations[stage]) for stage in TIMING_STAGES.values() if stage in durations]
+    if not rows:
+        fig, axis = plt.subplots(figsize=(14, 4))
+        axis.set_axis_off()
+        axis.set_title("Profiled reconstruction stages")
+        axis.text(.5, .5, f"Stage timings unavailable\nProfile process wall time {elapsed:.3f} s",
+                  ha="center", va="center", transform=axis.transAxes)
+        save_figure(fig, output_path)
+        return
+
     stages, seconds = zip(*rows)
     total = sum(seconds)
     fig, (chart, table_axis) = plt.subplots(1, 2, figsize=(14, max(4, .36 * (len(rows) + 3))),
@@ -170,6 +179,8 @@ def save_timing_plot(durations, elapsed, output_path):
     bars = chart.barh(range(len(rows)), seconds, color="#38699a")
     chart.set(yticks=range(len(rows)), yticklabels=stages, xlabel="Wall time (s)",
               title="Profiled reconstruction stages", xlim=(0, max(seconds) * 1.20))
+    if failed_sets:
+        chart.set_title("Profiled reconstruction stages (completed sets)")
     chart.invert_yaxis()
     chart.bar_label(bars, fmt="%.3f", padding=4, fontsize=9)
     chart.set_axisbelow(True)
@@ -318,6 +329,40 @@ def run_official(sets_dir, output_dir, jobs, only=None):
     return output_dir / "summary.json"
 
 
+def matches_official_summary(summary_path, jobs):
+    if not summary_path.is_file():
+        return False
+
+    try:
+        summary = json.loads(summary_path.read_text())
+        rows = summary["sets"]
+        if [row["set"] for row in rows] != [name for name, _ in jobs]:
+            return False
+        command = summary["cmd"]
+        if not isinstance(command, str) or not any(Path(token).name == "main.py" for token in split(command)):
+            return False
+        if not all(isfinite(summary[key]) for key in ("mean_seconds", "limit_s")):
+            return False
+        if "mean_quality" in summary and not isfinite(summary["mean_quality"]):
+            return False
+
+        for row, (name, images) in zip(rows, jobs, strict=True):
+            if not isfinite(row["seconds"]) or ("score" in row and not isfinite(row["score"])):
+                return False
+            dataset = images.parent.parent.resolve()
+            if row["status"] == "ok" and (dataset / "hidden").is_dir() and "score" not in row:
+                return False
+            score_path = summary_path.with_name(f"{name}.json")
+            if score_path.is_file():
+                score = json.loads(score_path.read_text())
+                if Path(score["set"]).resolve() != dataset:
+                    return False
+    except (KeyError, TypeError, ValueError):
+        return False
+
+    return True
+
+
 def cache_snapshot():
     return {
         "directory": str(BUILD_DIR),
@@ -329,33 +374,30 @@ def cache_snapshot():
 
 def run_profile(jobs, output_dir):
     plot_dir = output_dir / "plot"
-    samples, durations = [], {}
+    samples, durations, failed_sets = [], {}, {}
     elapsed_total = 0.
     with tempfile.TemporaryDirectory(dir=output_dir) as directory:
         prediction = Path(directory) / "erp.png"
-        for _, images in jobs:
+        for name, images in jobs:
             case_samples, case_durations, elapsed, status = sample_reconstruction(images, prediction)
             samples.extend((elapsed_total + t, system, rss) for t, system, rss in case_samples)
             elapsed_total += elapsed
+            prediction.unlink(missing_ok=True)
             if status:
-                save_memory_plot(samples, plot_dir / "memory.png")
-                raise SystemExit(status if status > 0 else 128 - status)
-            prediction.unlink()
+                failed_sets[name] = status
+                continue
             for stage, duration in case_durations.items():
                 durations[stage] = durations.get(stage, 0.) + duration
 
     save_memory_plot(samples, plot_dir / "memory.png")
-    save_timing_plot(durations, elapsed_total, plot_dir / "timing.png")
-    return elapsed_total
+    save_timing_plot(durations, elapsed_total, plot_dir / "timing.png", failed_sets)
+    return elapsed_total, failed_sets
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run either the official ERP evaluation or separate profiling")
+    parser = argparse.ArgumentParser(description="Save all ERP plots using official scores and a separate profile")
     parser.add_argument("--images", type=Path, default=INPUT_DIR, help="dataset root or one public/images directory")
     parser.add_argument("--out", type=Path, default=OUTPUT_DIR, help="report directory")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--official-only", action="store_true", help="run the official evaluator and save plot/summary.png (default)")
-    modes.add_argument("--profile-only", action="store_true", help="run profiling and save plot/timing.png and plot/memory.png")
     args = parser.parse_args()
 
     images = args.images.resolve()
@@ -369,8 +411,6 @@ def main():
         dataset = images.parent.parent
         sets_dir, only = dataset.parent, dataset.name
         jobs = [(only, images)]
-    elif args.profile_only:
-        jobs = [(images.name, images)]
     else:
         parser.error("official evaluation needs a dataset root or a set's public/images directory")
 
@@ -399,23 +439,29 @@ def main():
         reports["measurements"].append(entry)
         return entry
 
-    summary_path = None
+    summary_path = output_dir / "summary.json"
+    reused = matches_official_summary(summary_path, jobs)
+    reports["official_summary"] = {"path": str(summary_path), "reused": reused}
+
     try:
-        if args.profile_only:
-            profile = record("profiling", "A fresh worker calls make_erp() directly and synchronizes stage boundaries",
-                             memory_sample_interval_s=SAMPLE_INTERVAL)
-            profile["wall_time_s"] = run_profile(jobs, output_dir)
-            profile["cache_after"] = cache_snapshot()
-        else:
+        if not reused:
             official = record("official", "run_eval.py times each set from process start to exit")
             summary_path = run_official(sets_dir, output_dir, jobs, only)
             official["summary_json"] = str(summary_path)
             official["limit_s"] = json.loads(summary_path.read_text())["limit_s"]
             official["cache_after"] = cache_snapshot()
+
+        profile = record("profiling", "A fresh worker calls make_erp() directly and synchronizes stage boundaries",
+                         memory_sample_interval_s=SAMPLE_INTERVAL)
+        elapsed, failed_sets = run_profile(jobs, output_dir)
+        profile["wall_time_s"] = elapsed
+        profile["failed_sets"] = failed_sets
+        profile["cache_after"] = cache_snapshot()
+        save_summary_plot(summary_path, output_dir / "plot" / "summary.png")
+        if failed_sets:
+            raise SystemExit(f"Profiling failed for {', '.join(failed_sets)}. All three plots were saved.")
     finally:
         (output_dir / "measurement_conditions.json").write_text(json.dumps(reports, indent=2) + "\n")
-        if summary_path is not None:
-            save_summary_plot(summary_path, output_dir / "plot" / "summary.png")
 
 
 if __name__ == "__main__":
