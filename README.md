@@ -47,14 +47,14 @@ The correspondence between input images and nominal capture slots is inferred du
 
 ```mermaid
 flowchart TB
-    %% 스타일 정의 (이미지 색상 및 둥근 세로형 박스 비율 유지)
+    %% 스타일 정의
     classDef inputBox fill:#eeeeee,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef stepBox fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef blueGroup fill:#d9eafd,stroke:none,color:#1a4b8c,rx:12,ry:12
     classDef purpleGroup fill:#e3d7f4,stroke:none,color:#4a2b7a,rx:12,ry:12
     classDef greenGroup fill:#dff2d8,stroke:none,color:#2d6a2e,rx:12,ry:12
 
-    %% 1번째 줄: 단독 입력 + 파란색 영역 (6개 노드)
+    %% 1번째 줄: 회색 + 파란색 (가로 방향 진행)
     subgraph Row1[" "]
         direction LR
         A["24 Unordered<br/>RGB<br/>Images"]:::inputBox
@@ -72,33 +72,41 @@ flowchart TB
         A --> B
     end
 
-    %% 2번째 줄: 보라색 영역 (6개 노드)
-    subgraph G2["Refinement & Calibration Stage"]
+    %% 2번째 줄: 보라색 (가로 방향 진행)
+    subgraph Row2[" "]
         direction LR
-        G["Vignetting<br/>Correction"]:::stepBox
-        H["Rotation<br/>Graph<br/>Construction"]:::stepBox
-        I["Feature-based<br/>Bundle<br/>Adjustment"]:::stepBox
-        J["Weak<br/>View<br/>Completion"]:::stepBox
-        K["Photometric<br/>Refinement"]:::stepBox
-        L["Exposure<br/>Compensation"]:::stepBox
-        G --> H --> I --> J --> K --> L
+        subgraph G2["Refinement & Calibration Stage"]
+            direction LR
+            G["Vignetting<br/>Correction"]:::stepBox
+            H["Rotation<br/>Graph<br/>Construction"]:::stepBox
+            I["Feature-based<br/>Bundle<br/>Adjustment"]:::stepBox
+            J["Weak<br/>View<br/>Completion"]:::stepBox
+            K["Photometric<br/>Refinement"]:::stepBox
+            L["Exposure<br/>Compensation"]:::stepBox
+            G --> H --> I --> J --> K --> L
+        end
     end
 
-    %% 3번째 줄: 초록색 영역 (3개 노드)
-    subgraph G3["Composition & Rendering Stage"]
+    %% 3번째 줄: 초록색 (가로 방향 진행)
+    subgraph Row3[" "]
         direction LR
-        M["Global<br/>Orientation<br/>Alignment"]:::stepBox
-        N["CUDA-based<br/>ERP<br/>Rendering"]:::stepBox
-        O["2048 × 1024<br/>ERP<br/>Image"]:::stepBox
-        M --> N --> O
+        subgraph G3["Composition & Rendering Stage"]
+            direction LR
+            M["Global<br/>Orientation<br/>Alignment"]:::stepBox
+            N["CUDA-based<br/>ERP<br/>Rendering"]:::stepBox
+            O["2048 × 1024<br/>ERP<br/>Image"]:::stepBox
+            M --> N --> O
+        end
     end
 
-    %% 줄 간 연결 (F -> G, L -> M)
+    %% 줄 바꿈 연결 (1줄 끝 F -> 2줄 시작 G, 2줄 끝 L -> 3줄 시작 M)
     F --> G
     L --> M
 
-    %% 스타일 적용 (Row1 투명 처리 및 각 단계 배경색 적용)
+    %% 투명 컨테이너 및 그룹 배경 스타일 적용
     style Row1 fill:transparent,stroke:none
+    style Row2 fill:transparent,stroke:none
+    style Row3 fill:transparent,stroke:none
     class G1 blueGroup
     class G2 purpleGroup
     class G3 greenGroup
