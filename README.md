@@ -379,7 +379,7 @@ The framework combines classical computer vision, geometric optimization, and GP
 - Efficient GPU memory utilization
 - Deployment on resource-constrained GPU platforms
 
-## 14. External Resources
+## 14. Experimental results
 <img width="491" height="175" alt="image" src="https://github.com/user-attachments/assets/83e2bcd2-d14f-47e3-9314-998526d5761c" />
 <img width="336" height="244" alt="image" src="https://github.com/user-attachments/assets/8d0495ff-6018-4311-a13e-560cbd33d12e" />
 <img width="370" height="172" alt="image" src="https://github.com/user-attachments/assets/e7872489-6e70-4a2d-8b3a-c2d69cca78f7" />
