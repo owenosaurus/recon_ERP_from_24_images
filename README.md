@@ -47,44 +47,44 @@ The correspondence between input images and nominal capture slots is inferred du
 
 ```mermaid
 flowchart TB
-    %% 스타일 정의
-    classDef inputBox fill:#eeeeee,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef stepBox fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef blueGroup fill:#d9eafd,stroke:none,color:#1a4b8c,rx:12,ry:12
     classDef purpleGroup fill:#e3d7f4,stroke:none,color:#4a2b7a,rx:12,ry:12
     classDef greenGroup fill:#dff2d8,stroke:none,color:#2d6a2e,rx:12,ry:12
 
-    %% 1번째 큰 블럭 (위) - 내부 가로 방향(LR)
     subgraph G1["Geometric Estimation Stage"]
         direction LR
-        A["24 Unordered<br/>RGB<br/>Images"]:::inputBox --> B["Image Loading<br/>and<br/>GPU Upload"]:::stepBox
-        B --> C["CudaSift<br/>Feature<br/>Extraction"]:::stepBox
-        C --> D["GPU<br/>Descriptor<br/>Matching"]:::stepBox
-        D --> E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
-        E --> F["Capture<br/>Slot<br/>Assignment"]:::stepBox
+        A["24 Unordered<br/>RGB Images"]:::stepBox
+        B["Image Loading<br/>and GPU Upload"]:::stepBox
+        C["CudaSift<br/>and RootSIFT"]:::stepBox
+        D["Mixed-Precision<br/>GPU Descriptor<br/>Matching"]:::stepBox
+        E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
+        F["Initial Rotation<br/>Graph Construction<br/>and Leveling"]:::stepBox
+        G["Capture Slot<br/>Assignment"]:::stepBox
+        A --> B --> C --> D --> E --> F --> G
     end
 
-    %% 2번째 큰 블럭 (중간) - 내부 가로 방향(LR)
     subgraph G2["Refinement & Calibration Stage"]
         direction LR
-        G["Vignetting<br/>Correction"]:::stepBox --> H["Rotation<br/>Graph<br/>Construction"]:::stepBox
-        H --> I["Feature-based<br/>Bundle<br/>Adjustment"]:::stepBox
-        I --> J["Weak<br/>View<br/>Completion"]:::stepBox
-        J --> K["Photometric<br/>Refinement"]:::stepBox
-        K --> L["Exposure<br/>Compensation"]:::stepBox
+        H["Vignetting<br/>Correction"]:::stepBox
+        I["Slot-based<br/>Rotation Graph<br/>Reconstruction"]:::stepBox
+        J["Bundle Adjustment<br/>Rotation and HFOV<br/>Optimization"]:::stepBox
+        K["Reference ERP-based<br/>Weak View<br/>Completion"]:::stepBox
+        L["Overlap-based<br/>RGB Gain<br/>Estimation"]:::stepBox
+        M["Selective<br/>Photometric<br/>Refinement"]:::stepBox
+        H --> I --> J --> K --> L --> M
     end
 
-    %% 3번째 큰 블럭 (아래) - 내부 가로 방향(LR)
     subgraph G3["Composition & Rendering Stage"]
         direction LR
-        M["Global<br/>Orientation<br/>Alignment"]:::stepBox --> N["CUDA-based<br/>ERP<br/>Rendering"]:::stepBox
-        N --> O["2048 × 1024<br/>ERP<br/>Image"]:::stepBox
+        N["Anchor-based<br/>Yaw Alignment"]:::stepBox
+        O["CUDA FFI-based<br/>ERP Rendering"]:::stepBox
+        P["2048 × 1024<br/>ERP Image"]:::stepBox
+        N --> O --> P
     end
 
-    %% 큰 3개의 블럭을 세로로 직렬 연결
     G1 --> G2 --> G3
 
-    %% 그룹 배경 스타일 적용
     class G1 blueGroup
     class G2 purpleGroup
     class G3 greenGroup
