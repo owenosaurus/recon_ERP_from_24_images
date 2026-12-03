@@ -45,30 +45,33 @@ The correspondence between input images and nominal capture slots is inferred du
 
 ## 3. Reconstruction Pipeline
 
-```mermaid
-flowchart LR
-    %% 스타일 정의 (이미지 색상 및 둥근 세로형 박스 비율 반영)
+```mermaidflowchart TB
+    %% 스타일 정의 (이미지 색상 및 둥근 세로형 박스 비율 유지)
     classDef inputBox fill:#eeeeee,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef stepBox fill:#ffffff,stroke:#111111,stroke-width:1.5px,color:#000000,rx:8,ry:8
     classDef blueGroup fill:#d9eafd,stroke:none,color:#1a4b8c,rx:12,ry:12
     classDef purpleGroup fill:#e3d7f4,stroke:none,color:#4a2b7a,rx:12,ry:12
     classDef greenGroup fill:#dff2d8,stroke:none,color:#2d6a2e,rx:12,ry:12
 
-    %% 단독 입력 노드 (1)
-    A["24 Unordered<br/>RGB<br/>Images"]:::inputBox
-
-    %% 1단계: 파란색 영역 - Geometric Estimation Stage (2~6)
-    subgraph G1["Geometric Estimation Stage"]
+    %% 1번째 줄: 단독 입력 + 파란색 영역 (6개 노드)
+    subgraph Row1[" "]
         direction LR
-        B["Image Loading<br/>and<br/>GPU Upload"]:::stepBox
-        C["CudaSift<br/>Feature<br/>Extraction"]:::stepBox
-        D["GPU<br/>Descriptor<br/>Matching"]:::stepBox
-        E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
-        F["Capture<br/>Slot<br/>Assignment"]:::stepBox
-        B --> C --> D --> E --> F
+        A["24 Unordered<br/>RGB<br/>Images"]:::inputBox
+
+        subgraph G1["Geometric Estimation Stage"]
+            direction LR
+            B["Image Loading<br/>and<br/>GPU Upload"]:::stepBox
+            C["CudaSift<br/>Feature<br/>Extraction"]:::stepBox
+            D["GPU<br/>Descriptor<br/>Matching"]:::stepBox
+            E["RANSAC and<br/>Relative Rotation<br/>Estimation"]:::stepBox
+            F["Capture<br/>Slot<br/>Assignment"]:::stepBox
+            B --> C --> D --> E --> F
+        end
+
+        A --> B
     end
 
-    %% 2단계: 보라색 영역 - Refinement & Calibration Stage (7~12)
+    %% 2번째 줄: 보라색 영역 (6개 노드)
     subgraph G2["Refinement & Calibration Stage"]
         direction LR
         G["Vignetting<br/>Correction"]:::stepBox
@@ -80,7 +83,7 @@ flowchart LR
         G --> H --> I --> J --> K --> L
     end
 
-    %% 3단계: 초록색 영역 - Composition & Rendering Stage (13~15)
+    %% 3번째 줄: 초록색 영역 (3개 노드)
     subgraph G3["Composition & Rendering Stage"]
         direction LR
         M["Global<br/>Orientation<br/>Alignment"]:::stepBox
@@ -89,12 +92,12 @@ flowchart LR
         M --> N --> O
     end
 
-    %% 그룹 간 연결
-    A --> B
+    %% 줄 간 연결 (F -> G, L -> M)
     F --> G
     L --> M
 
-    %% 그룹 배경 스타일 적용
+    %% 스타일 적용 (Row1 투명 처리 및 각 단계 배경색 적용)
+    style Row1 fill:transparent,stroke:none
     class G1 blueGroup
     class G2 purpleGroup
     class G3 greenGroup
